@@ -2,7 +2,7 @@
 <?php
 declare(strict_types=1);
 
-use function DailyCountdown\{loadConfig, dataDir, logPath, logEntry, api, checkModel, writeState, status, requestStop, target, message};
+use function DailyCountdown\{loadConfig, dataDir, prepareDataDir, logPath, logEntry, api, checkModel, writeState, status, requestStop, target, message};
 
 // No worker action, including uninstall, is an HTTP endpoint. Reject HTTP
 // request context explicitly even if this file is invoked through a CLI wrapper.
@@ -15,6 +15,9 @@ ini_set('error_log', logPath());
 ini_set('display_errors', '0');
 
 $action = $argv[1] ?? 'run';
+$lock = null;
+$ownsLock = false;
+$shutdownRegistered = false;
 try {
     if ($action === 'stop') { requestStop(); exit(0); }
     if ($action === 'uninstall') {
@@ -33,14 +36,20 @@ try {
     }
     if ($action === 'status') { echo json_encode(status(), JSON_PRETTY_PRINT) . "\n"; exit(0); }
     if (!in_array($action, ['run', 'start', 'check'], true)) throw new RuntimeException('Unknown countdown action.');
-    $c = loadConfig();
-    if ($action === 'check') { echo json_encode(checkModel($c)) . "\n"; exit(0); }
-    if (!$c['enabled']) throw new RuntimeException('Enable the plugin and save its settings first.');
-    $end = target($c, new DateTimeImmutable(), in_array('--force', $argv, true));
-    if (!$end) { logEntry('SKIP outside configured countdown window'); exit(0); }
+    if ($action === 'check') { echo json_encode(checkModel(loadConfig())) . "\n"; exit(0); }
+    prepareDataDir();
     $lock = fopen(dataDir() . '/run.lock', 'c+');
     if (!$lock) throw new RuntimeException('Run the plugin installer to prepare its data directory.');
     if (!flock($lock, LOCK_EX | LOCK_NB)) { logEntry('SKIP countdown already running'); exit(0); }
+    $ownsLock = true;
+    $c = loadConfig();
+    if (!$c['enabled']) throw new RuntimeException('Enable the plugin and save its settings first.');
+    $end = target($c, new DateTimeImmutable(), in_array('--force', $argv, true));
+    if (!$end) {
+        writeState(['phase' => 'skipped', 'reason' => 'Outside configured countdown window.']);
+        logEntry('SKIP outside configured countdown window');
+        exit(0);
+    }
     if (is_file(dataDir() . '/stop')) unlink(dataDir() . '/stop');
     writeState(['phase' => 'starting', 'target' => $end->format(DATE_ATOM), 'model' => $c['model']]);
     if ($action === 'start') {
@@ -69,6 +78,10 @@ try {
         while (!$shouldStop() && microtime(true) < $until) usleep(100000);
     };
     register_shutdown_function(function () use (&$overlay, &$phase, &$error, $url, $c, $end, $lock) {
+        $fatal = error_get_last();
+        if ($fatal && in_array($fatal['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) {
+            $error = $fatal['message'];
+        }
         if ($overlay) {
             try { api($url . '/fill', ['RGB' => [0, 0, 0]]); usleep(300000); }
             catch (Throwable $e) { $error = $e->getMessage(); logEntry('ERROR cleanup: ' . $error); }
@@ -79,6 +92,7 @@ try {
         logEntry('STOP ' . ($error ?? $phase));
         flock($lock, LOCK_UN);
     });
+    $shutdownRegistered = true;
     $dimensions = checkModel($c);
     $render = function (string $text) use ($c, $url, $dimensions): void {
         if (str_contains($text, "\n") && $c['headingColor'] !== $c['timerColor']) {
@@ -120,5 +134,11 @@ try {
 } catch (Throwable $e) {
     $error = $e->getMessage();
     logEntry('ERROR ' . $error);
+    // Failures before the background worker exists must reach the UI too.
+    // Never overwrite another worker's status without owning the run lock.
+    if (!$shutdownRegistered && $ownsLock) {
+        try { writeState(['phase' => 'error', 'error' => $error]); }
+        catch (Throwable $stateError) { logEntry('ERROR status: ' . $stateError->getMessage()); }
+    }
     exit(1);
 }

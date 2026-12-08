@@ -1,3 +1,97 @@
+# FPP 10 compatibility review — 2026-12-07
+
+Reviewed every stable FPP 10 tag available at the time of this review in the
+[official source repository](https://github.com/FalconChristmas/fpp/releases).
+This establishes compatibility with the inspected interfaces and isolated
+behavior below. It does not certify every hardware/image combination or future
+FPP 10 releases. Beta and nightly builds are outside this review.
+
+| FPP tag | Source commit | Interface review | Isolated settings / worker checks |
+| --- | --- | --- | --- |
+| 10.0 | `370e62ed` | Passed | Passed |
+| 10.1 | `a482cff8` | Passed | Passed |
+| 10.1.1 | `698a864a` | Passed | Passed |
+| 10.1.2 | `0fc2559a` | Passed | Passed |
+| 10.2 | `4d38391b` | Passed | Passed |
+| 10.3 | `da997bd6` | Passed | Passed |
+| 10.4 | `123b8ca0` | Passed | Passed |
+| 10.5 | `bb086629` | Passed | Passed |
+
+Reviewed the install/upgrade shell hooks, declared package dependency ordering,
+command descriptions and lifecycle callbacks, PHP plugin endpoint registration,
+settings readers/writers, generated application-version helpers, and overlay
+model/font discovery and state/fill/text/raw RGB APIs. The fields and routes used
+by this plugin remain available across those tags. Relevant source paths are
+`scripts/{common,install_plugin,upgrade_plugin}`, `src/Plugins.cpp`,
+`src/overlays/PixelOverlay.cpp`, `src/fppversion.sh`, `www/common.php`, and
+`www/api/controllers/plugin.php` in each tag.
+
+Changes made during this review:
+
+- The CLI start path recreates missing runtime directories before locking.
+  HTTP status reports missing/unwritable runtime storage with a recovery message.
+- The worker takes its lock before configuration/target validation so failed
+  starts can publish their error. Starts outside a configured window publish
+  their reason. Duplicate starts preserve the active worker's status.
+- Fatal worker errors detected by the shutdown handler are recorded as errors.
+- Separate-color rendering resolves installed fonts by filename, matching FPP's
+  font identifiers, and prefers loadable TrueType/OpenType files over Type 1.
+  It no longer invokes or requires `fc-list`. FPP 10.2 also fixed recursive font
+  discovery upstream, so the larger font list on newer releases is significant.
+- The installer checks every PHP process/signal capability the worker uses.
+  Preserved the application-version guard already present in the working tree;
+  it reads FPP's generated helper with short PHP tags enabled, rather than using
+  the OS image version in shell `FPPVERSION`.
+
+The live 10.5 player was missing `fc-list`. The previous installer's required
+`command -v fc-list` check would therefore exit before runtime-directory
+creation. Removing that requirement fixes this installation failure without
+adding a system package that FPP might remove during plugin uninstallation.
+This explains a possible path to the earlier missing-directory failure;
+installation history was not reconstructed.
+
+Validation performed:
+
+- 328 isolated assertions on local PHP 8.5.11, repeated successfully on the
+  player's PHP 8.4.28. Each tag's actual `ReadSettingFromFile`,
+  `WriteSettingToFile`, and parsing/validation helper functions were extracted
+  into temporary fixtures. Overlay responses were mocked; full FPP installations
+  for the older tags were not booted.
+- The above checks cover configuration round trips (quotes, equals signs and
+  Unicode), missing-directory recovery, duplicate starts, disabled/past-event
+  failures, active-overlay refusal, rendering failure and cleanup, restart,
+  scheduled-window skips, completion, SIGTERM, cooperative stop, HTTP-context
+  rejection, and repeated uninstall of fixture data.
+- 22 additional time/validation assertions cover all seven unit selections,
+  rounding, daily/overnight boundaries, forced next-day starts, both DST changes,
+  invalid dates, colors, model selection and input types.
+- 23 additional checks on the Raspberry Pi/aarch64 FPP 10.5 player cover actual
+  Pillow/font rendering, both text colors, timer-only completion rendering,
+  filename aliases, the PHP-to-Python RGB path, a separate-color worker lifecycle
+  using mocked overlays, installer version acceptance/rejection, repeated
+  installation and runtime-directory mode. `fc-list` remained absent.
+- PHP, shell, Python, JavaScript and JSON syntax checks and `git diff --check`
+  passed. Test harnesses remain outside the plugin tree, following the earlier
+  decision not to ship development harnesses.
+
+Tests on the player used a review copy under `/tmp`, synthetic FPP configuration,
+and mocked overlay requests. The installed plugin, saved settings and physical
+matrix output were not changed by this review. At review completion, these fixes
+had not been pushed or deployed. Real Plugin Manager fresh-install/upgrade/uninstall
+tests on each supported image and physical-display checks remain unverified for
+this revision.
+
+Deployment following the review: on 2026-12-07, copied the reviewed changes
+directly to the FPP 10.5 player at `192.168.1.157` and successfully ran its plugin
+installer and configured-model check. Verified the deployed files against the
+staged copies and the saved settings against their original SHA-256 digest.
+The countdown was stopped before deployment and left stopped. Previous source
+files and settings are backed up under
+`/home/fpp/media/backups/daily-countdown-deploy.Rv7D5O/` on the player.
+This direct deployment does not publish the changes to GitHub.
+
+The earlier audit records below are historical and describe older revisions.
+
 # Listing review follow-up — 2026-09-20
 
 - Removed `fontconfig` from declared packages; retained the installer's `fc-list`

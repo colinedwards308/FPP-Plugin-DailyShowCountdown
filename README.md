@@ -33,6 +33,14 @@ under **Messaging**.
 FPP installs the required `python3-pil` package automatically. No separate
 matrix-tools plugin is required.
 
+The installer checks the FPP application version before checking dependencies
+or creating plugin data. FPP versions below 10.0 are rejected with an upgrade
+message; an unreadable or unknown version also stops installation.
+
+The compatibility review covers stable FPP 10.0, 10.1, 10.1.1, 10.1.2, 10.2,
+10.3, 10.4, and 10.5. See [validation notes](docs/VALIDATION.md) for the tested
+interfaces and the limits of that coverage. Future releases require revalidation.
+
 ## Installation
 
 Daily Show Countdown is included in the
@@ -97,6 +105,9 @@ window and uses the next daily target time.
 - The countdown does not start a playlist when it finishes.
 - Hiding hours displays total minutes, for example `90:00` instead of `01:30:00`.
 - For troubleshooting, check `plugin-FPP-Plugin-DailyShowCountdown.log` in FPP's logs.
+- Starting recreates a missing countdown runtime directory. If the directory
+  exists but is not writable, rerun the plugin installer to repair permissions.
+- The status badge reports failed starts and starts skipped outside the time window.
 
 ## Privacy and device changes
 
@@ -105,10 +116,9 @@ runtime data to external services and uses no sensors, separate network
 listeners, tunnels, or remote-access software. Its source and the source of
 its dependencies are public.
 
-FPP installs the `python3-pil` package. The installer checks for `fc-list`,
-provided by FPP's existing `fontconfig` installation. It is not declared as a
-plugin dependency, to avoid FPP 10.x removing it and dependent media packages
-when uninstalling this plugin. Starting the countdown
+FPP installs the `python3-pil` package. Separate-color rendering reads installed
+font files directly and does not require `fontconfig` or `fc-list`.
+Starting the countdown
 launches a background worker that exits at completion or when stopped; no boot
 service is installed. The selected overlay is activated, drawn on, and cleared.
 

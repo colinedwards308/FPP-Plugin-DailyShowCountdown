@@ -161,7 +161,7 @@ require_once __DIR__ . '/lib/countdown.php';
       const s = await request(base + 'status');
       const badge = root.querySelector('#dc-status');
       badge.className = 'badge text-wrap text-break ' + (s.running ? 'text-bg-success' : s.state.error ? 'text-bg-danger' : 'text-bg-secondary');
-      badge.textContent = s.running ? 'Running · ends ' + displayTime(s.state.target, s.timezone) : s.state.error ? 'Stopped · ' + s.state.error : 'Stopped';
+      badge.textContent = s.running ? 'Running · ends ' + displayTime(s.state.target, s.timezone) : s.state.error ? 'Stopped · ' + s.state.error : s.state.reason ? 'Stopped · ' + s.state.reason : 'Stopped';
       root.querySelector('#dc-clock').textContent = 'FPP clock: ' + displayTime(s.deviceTime, s.timezone) + ' (' + s.timezone + '). All times on this page use this timezone.';
     } catch (e) { root.querySelector('#dc-status').textContent = 'Status unavailable: ' + e.message; }
   }

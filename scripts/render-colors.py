@@ -2,28 +2,28 @@
 """Render two centered text lines to RGB bytes; no FPP requests or file writes."""
 import json
 import re
-import subprocess
 import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+FONT_DIRS = (Path('/usr/share/fonts'), Path('/usr/local/share/fonts'))
+
 
 def font_path(name):
-    # Match the exact PostScript name, never silently substitute another font.
-    result = subprocess.run(
-        ['fc-list', '-f', '%{postscriptname}|%{file}\n'],
-        check=True, capture_output=True, text=True, timeout=2,
-    )
+    # FPP lists font filenames without their extension, not PostScript names.
+    # Also consider OpenType copies of FPP's Type 1 fonts: Pillow can load these
+    # on images where the matching .pfb file is not supported by FreeType.
+    # No fontconfig executable is needed, including after plugin uninstalls.
     matches = []
-    for line in result.stdout.splitlines():
-        names, separator, path = line.partition('|')
-        if separator and name in names.split(',') and Path(path).is_file():
-            matches.append(path)
-    for path in sorted(matches, key=lambda p: (Path(p).suffix.lower() not in ('.otf', '.ttf'), p)):
+    for directory in FONT_DIRS:
+        for path in directory.rglob('*'):
+            if path.stem == name and path.suffix.lower() in ('.ttf', '.otf', '.pfb') and path.is_file():
+                matches.append(path)
+    for path in sorted(matches, key=lambda p: (p.suffix.lower() not in ('.otf', '.ttf'), str(p))):
         try:
-            ImageFont.truetype(path, 16)
-            return path
+            ImageFont.truetype(str(path), 16)
+            return str(path)
         except OSError:
             continue
     raise ValueError(f'Installed FPP font {name!r} cannot be resolved for separate colors.')

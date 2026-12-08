@@ -28,6 +28,20 @@ function dataDir(): string
     return $settings['mediaDirectory'] . '/plugindata/' . PLUGIN;
 }
 
+function prepareDataDir(): void
+{
+    if (PHP_SAPI !== 'cli') throw new \RuntimeException('Only the CLI worker may prepare countdown data.');
+    $dir = dataDir();
+    // Updates and restored configurations can exist without an installer run.
+    // A concurrent start may create the directory between is_dir and mkdir.
+    if (!is_dir($dir) && !@mkdir($dir, 02775, true) && !is_dir($dir)) {
+        throw new \RuntimeException('Cannot create countdown data directory. Run the plugin installer to repair permissions.');
+    }
+    if (!is_writable($dir)) {
+        throw new \RuntimeException('Countdown data directory is not writable. Run the plugin installer to repair permissions.');
+    }
+}
+
 function logPath(): string
 {
     global $settings;
@@ -90,7 +104,7 @@ function colorFrame(string $text, array $c, array $model): string
     $error = stream_get_contents($pipes[2]);
     fclose($pipes[2]);
     $code = proc_close($process);
-    if ($code !== 0 || strlen($frame) !== $width * $height * 3) throw new \RuntimeException('Color renderer failed: ' . trim($error ?: 'check python3-pil and fontconfig are installed'));
+    if ($code !== 0 || strlen($frame) !== $width * $height * 3) throw new \RuntimeException('Color renderer failed: ' . trim($error ?: 'check python3-pil and the selected font are installed'));
     return $frame;
 }
 
@@ -131,6 +145,11 @@ function status(): array
         fclose($lock);
     }
     $state = json_decode(@file_get_contents(dataDir() . '/status.json') ?: '{}', true) ?: [];
+    if (!$running && !is_dir(dataDir())) {
+        $state = ['phase' => 'error', 'error' => 'Countdown data directory is missing. Start now will recreate it; if that fails, run the plugin installer.'];
+    } elseif (!$running && !is_writable(dataDir())) {
+        $state = ['phase' => 'error', 'error' => 'Countdown data directory is not writable. Run the plugin installer to repair permissions.'];
+    }
     return ['running' => $running, 'state' => $state, 'deviceTime' => date('c'), 'timezone' => date_default_timezone_get()];
 }
 
